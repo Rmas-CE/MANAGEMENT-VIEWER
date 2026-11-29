@@ -6494,8 +6494,11 @@ initMobileShell();
 (function(){
   var WRITE = /^(add|new |edit|delete|remove|save|update|approve|reject|verify|stock in|stock out|transfer|upload|submit|create|import|replace|reset|repair|restore|set$|generate|mark |move to|dispose|scan|start camera|use my current location|change .*password|send test|print label|clear)/i;
   var KEEP  = /(excel|pdf|export|download|report|print|view|close|cancel|show more|filter|refresh|try again|got it|done|weekly|monthly|cards|list|stock in other)/i;
+  /* tabs and filters only change what is shown (Transfer POSM, Stock In, Stock Out, Transfers), so they stay visible */
+  var TABS  = '#sfSeg [data-k], #activityFilterSeg [data-actfilter], .seg [data-v]';
   function sweep(root){
     (root.querySelectorAll ? root : document).querySelectorAll('button, label.btn, input[type=file]').forEach(function(b){
+      if(b.matches(TABS)) return;
       var t = (b.textContent||'').replace(/\s+/g,' ').trim();
       if(t && WRITE.test(t) && !KEEP.test(t)) b.classList.add('vsv-hide');
     });

@@ -38,7 +38,7 @@ SETUP
    (read only). The Master List (edit stores / TS / models) and "Paste TS CSV" are removed.
 
 3) GitHub (account Rmas-CE)
-   New public repo e.g. VS-BOSS-VIEW › upload index.html, inventory.html, scorecard.html, execution.html (replace the old ones) and the whole training folder
+   New public repo e.g. VS-BOSS-VIEW › upload index.html, inventory.html, scorecard.html, execution.html (replace the old ones) and the whole training and training-posm folders
    Settings › Pages › main / root › Save
    Link for the bosses: https://rmas-ce.github.io/VS-BOSS-VIEW/
 

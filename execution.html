@@ -963,7 +963,9 @@ function previewModels(){
 
 function locLine(r){const s=SI[r.store],m=s&&hasGps(s)?` <a class="lnk" href="${mapUrl(s)}" target="_blank" rel="noopener">Map</a>`:"";
   if(!r.loc)return m?`<div style="font-size:12px">${m}</div>`:"";
-  const inside=/^Inside/.test(r.loc);return `<div style="font-size:12px;color:${inside?"var(--ok)":"var(--warn)"}">📍 ${inside?`Nasa store (${r.distM} m)`:"Walang store location, hindi na-check"}${m}</div>`;}
+  const inside=/^Inside/.test(r.loc),man=/^Manual/.test(r.loc);
+  const txt=inside?`Nasa store (${r.distM} m)`:man?`⚠️ Manual pick ng TS${r.distM!==""&&r.distM!=null?` · ${r.distM} m mula sa store pin`:" · walang GPS"} — ${esc(r.loc.replace(/^Manual pick:\s*/,""))}. Paki-verify.`:"Walang store location, hindi na-check";
+  return `<div style="font-size:12px;color:${inside?"var(--ok)":man?"var(--bad)":"var(--warn)"}">📍 ${txt}${m}</div>`;}
 load();
 
 </script>
