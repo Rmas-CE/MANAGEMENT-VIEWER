@@ -3289,6 +3289,9 @@ function renderDashboard(){
   // Warehouse aging: every warehouse + POSM that has stock, with its days in the warehouse.
   const agingRows = hasAging() ? invRows.filter(r=>r.qty>0).map(r=>{ const a = whAge(r.warehouseId, r.posmCode); return a ? {r, p:posmByCode(r.posmCode), a} : null; })
     .filter(x=>x && x.p && x.p.status!=='deleted').sort((x,y)=>y.a.days-x.a.days || y.r.qty-x.r.qty) : [];
+  // POSM count: how many POSM codes have stock in this view, and their total pieces.
+  const posmCodesInStock = new Set(); let posmPcsInStock = 0;
+  invRows.forEach(r=>{ if(!(r.qty>0)) return; const p = posmByCode(r.posmCode); if(!p || p.status==='deleted') return; posmCodesInStock.add(p.code); posmPcsInStock += r.qty; });
 
   const html = `
     ${renderAlertPanel()}
@@ -3301,6 +3304,8 @@ function renderDashboard(){
         <div class="kpi-value">${pendingReq.length}</div><div class="kpi-delta flat">For Sorting + For Delivery</div></div>
       <div class="kpi-card kpi-click" data-kpi-go="delivered" title="Open delivery metrics"><div class="kpi-top"><span class="kpi-label">Delivered (7 days)</span><div class="kpi-icon" style="background:var(--success-bg);color:var(--success)">${icon('check',16)}</div></div>
         <div class="kpi-value">${deliveredThisWeek.length}</div><div class="kpi-delta up">Completed deliveries this week</div></div>
+      <div class="kpi-card kpi-click" data-kpi-go="stock" title="Open inventory"><div class="kpi-top"><span class="kpi-label">No. of POSM</span><div class="kpi-icon" style="background:var(--primary-tint);color:var(--primary-ink)">${icon('box',16)}</div></div>
+        <div class="kpi-value">${posmCodesInStock.size.toLocaleString()}</div><div class="kpi-delta flat">POSM codes in stock · ${posmPcsInStock.toLocaleString()} pcs</div></div>
     </div>
     <div class="section-row cols-2">
       <div class="panel"><div class="panel-head"><div><h3>Stock Level per Warehouse</h3><div class="panel-sub">Current quantity, all POSM types</div></div></div>
