@@ -701,8 +701,6 @@ function renderDash(){
   const repSum=graded.reduce((s,x)=>s+n(x.r.reported),0);const st=[['Target',sumA('required')],['Complete',sumA('complete')],['+ Inc. Full Dep.',sumA('deployed')],...(repSum?[['Reported w/ proof',repSum]]:[])];
   const ags=[...new Set(graded.map(x=>x.t.agency||'No agency'))].map(a=>{const g=graded.filter(x=>(x.t.agency||'No agency')===a);return {a,v:avg(g.map(x=>x.c.final)),c:g.length,tot:list.filter(t=>(t.agency||'No agency')===a).length,dep:(()=>{let q=0,d=0;g.forEach(x=>{q+=x.c.a.required;d+=Math.min(x.c.a.deployed,x.c.a.required)});return q?d/q:null})()}}).sort((a,b)=>b.v-a.v);
   const mx=Math.max(1,...st.map(s=>s[1]));
-  const medal=['#eab308','#cbd5e1','#d08b4c'];
-  const pod=[ranked[1],ranked[0],ranked[2]];
   const locked=isLockedKey(m);
   $('v-dash').innerHTML=`${periodBanner(m)}
   ${!S.ts.length?`<div class="card" style="margin-bottom:14px;border-color:var(--accent)"><h3 style="color:var(--accent)">Welcome — let's add your Trade Supervisors</h3>
