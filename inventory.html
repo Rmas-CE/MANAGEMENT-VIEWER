@@ -3809,18 +3809,18 @@ function reqCardHtml(r){
   const deliveredLate = r.status==='delivered' && r.dateDelivered && r.dueDate && new Date(r.dateDelivered) > new Date(r.dueDate);
   const opening = isOpeningReq(r);
   return `<div class="kcard${opening?' opening':''}"><div class="kcard-top"><span class="kcard-code">${r.posmCode}</span><span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;">${opening?OPENING_BADGE:''}${isLate?'<span class="badge late">Overdue</span>':(deliveredLate?'<span class="badge late">Late</span>':'')}</span></div>
-    ${r.status==='for_sorting' ? `<div class="sort-detail">
+    <div class="sort-detail">
         ${tile(p||{code:r.posmCode,bu:''},48)}
         <div class="sort-info">
           <div class="sort-desc">${p?p.desc:'(POSM not in the list)'}</div>
           ${p&&p.model?`<div class="sort-line"><b>Model:</b> ${escHtml(p.model)}</div>`:''}
           ${p?`<div class="sort-line"><b>Type:</b> ${escHtml(p.type||'—')} · <b>BU:</b> ${escHtml(buLabel(p.bu))}${p.status!=='active'?` · <span class="badge ${p.status}">${p.status==='expired'?'Expired':'Obsolete'}</span>`:''}</div>`:''}
-          <div class="sort-qty">Qty to sort: <b>${Number(r.qty).toLocaleString()}</b> <span class="cell-sub">· stock here ${availableAt(r.warehouseId, r.posmCode).toLocaleString()}</span></div>
+          ${r.status==='for_sorting'
+            ? `<div class="sort-qty">Qty to sort: <b>${Number(r.qty).toLocaleString()}</b> <span class="cell-sub">· stock here ${availableAt(r.warehouseId, r.posmCode).toLocaleString()}</span></div>`
+            : `<div class="sort-qty">${r.status==='for_delivery'?'Qty to deliver':isDeployed(r)?'Qty deployed':'Qty delivered'}: <b>${Number(r.qty).toLocaleString()}</b></div>`}
         </div></div>
       <div class="kcard-desc">${r.store} · TS: ${r.ts}</div>
-      <div class="kcard-meta" style="margin-top:2px;"><span>${r.id}</span><span>Requested ${fmtDateShort(r.dateCreated)}</span></div>`
-    : `<div class="kcard-desc">${p?p.desc:''} · Qty ${r.qty}</div>
-    <div class="kcard-desc">${r.store} · TS: ${r.ts}</div>`}
+      <div class="kcard-meta" style="margin-top:2px;"><span>${r.id}</span><span>Requested ${fmtDateShort(r.dateCreated)}</span></div>
     <div class="kcard-meta"><span>${whById(r.warehouseId)?whById(r.warehouseId).name+' ('+whById(r.warehouseId).region+')':''}</span><span>${(r.status==='for_delivery' || r.status==='for_sorting') && reqDueDate(r) ? (r.status==='for_sorting'?'Sort by ':'Due ')+fmtDateShort(reqDueDate(r)) : ''}</span></div>
     ${r.purpose?`<div class="kcard-meta" style="margin-top:2px;"><span style="display:inline-flex;align-items:center;gap:4px;">${icon('target',12)} ${r.purpose}</span></div>`:''}
     ${r.createdBy?`<div class="kcard-meta" style="margin-top:2px;"><span>Created by ${r.createdBy}</span></div>`:''}
