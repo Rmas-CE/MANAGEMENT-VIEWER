@@ -995,24 +995,92 @@ function safeImgSrc(src){
   return '';
 }
 function cssEscape(s){ return String(s).replace(/["\\]/g,'\\$&'); }
-async function loadImagesFor(codes){
-  const uncached = [...new Set(codes)].filter(c=>c && !(c in imageCache)).slice(0,60);
-  if(!uncached.length) return;
+/* ---- POSM photos: fast loading ----
+   - Photos are kept on this device (IndexedDB) so the next visit shows them at once; each one is
+     re-checked with the server once a day in the background.
+   - The big base64 text from the server is turned into a short blob: link once, so redrawing a
+     board with many cards stays fast.
+   - Requests go out in batches of 40, 3 at a time (no more 60-photo limit). */
+const IMG_BATCH = 40, IMG_PARALLEL = 3, IMG_DB_TTL = 24*3600*1000;
+const _imgPending = new Set(), _imgMissing = new Set();
+let _imgDbP = null;
+function imgDb(){
+  if(!_imgDbP) _imgDbP = new Promise(res=>{
+    try{
+      const rq = indexedDB.open('vs_posm_imgs', 1);
+      rq.onupgradeneeded = ()=>rq.result.createObjectStore('img');
+      rq.onsuccess = ()=>res(rq.result); rq.onerror = ()=>res(null); rq.onblocked = ()=>res(null);
+    }catch(e){ res(null); }
+  });
+  return _imgDbP;
+}
+async function imgDbGetMany(codes){
+  const db = await imgDb(), out = {}; if(!db) return out;
+  return new Promise(res=>{
+    try{
+      const tx = db.transaction('img','readonly'), st = tx.objectStore('img');
+      codes.forEach(c=>{ const g = st.get(c); g.onsuccess = ()=>{ if(g.result && g.result.blob) out[c] = g.result; }; });
+      tx.oncomplete = ()=>res(out); tx.onerror = tx.onabort = ()=>res(out);
+    }catch(e){ res(out); }
+  });
+}
+async function imgDbPutMany(entries){
+  const db = await imgDb(); if(!db || !entries.length) return;
+  try{ const tx = db.transaction('img','readwrite'), st = tx.objectStore('img'); entries.forEach(([c,v])=>st.put(v, c)); }catch(e){}
+}
+async function imgDbClear(){
+  const db = await imgDb(); if(!db) return;
+  try{ db.transaction('img','readwrite').objectStore('img').clear(); }catch(e){}
+}
+function dataUrlToBlob(u){
+  const i = u.indexOf(','), type = u.slice(5, i).split(';')[0];
+  const bin = atob(u.slice(i+1).replace(/\s/g,'')), a = new Uint8Array(bin.length);
+  for(let k=0;k<bin.length;k++) a[k] = bin.charCodeAt(k);
+  return new Blob([a], {type});
+}
+function paintTile(code, src){
+  document.querySelectorAll(`[data-tile-code="${cssEscape(code)}"]`).forEach(el=>{
+    const size = el.dataset.tileSize || 38;
+    el.innerHTML = `<img src="${src}" alt="" loading="lazy" decoding="async" style="width:${size}px;height:${size}px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:9px;flex-shrink:0;">`;
+  });
+  document.querySelectorAll(`[data-tile-code-full="${cssEscape(code)}"]`).forEach(el=>{
+    el.innerHTML = `<img src="${src}" alt="${code}" loading="lazy" decoding="async">`;
+  });
+}
+function setImgBlob(code, blob){ const u = URL.createObjectURL(blob); imageCache[code] = u; paintTile(code, u); }
+async function fetchImageBatch(codes){
   try{
-    const res = await fetch(APPS_SCRIPT_URL+'?action=getImages&codes='+encodeURIComponent(uncached.join(','))+'&t='+Date.now(), {redirect:'follow'});
-    const data = await res.json();
-    Object.entries(data.results||{}).forEach(([code,src])=>{
-      src = safeImgSrc(src); if(!src) return;
-      imageCache[code] = src;
-      document.querySelectorAll(`[data-tile-code="${cssEscape(code)}"]`).forEach(el=>{
-        const size = el.dataset.tileSize || 38;
-        el.innerHTML = `<img src="${src}" alt="" loading="lazy" style="width:${size}px;height:${size}px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:9px;flex-shrink:0;">`;
-      });
-      document.querySelectorAll(`[data-tile-code-full="${cssEscape(code)}"]`).forEach(el=>{
-        el.innerHTML = `<img src="${src}" alt="${code}" loading="lazy">`;
-      });
+    const res = await fetch(APPS_SCRIPT_URL+'?action=getImages&codes='+encodeURIComponent(codes.join(','))+'&t='+Date.now(), {redirect:'follow'});
+    const data = await res.json(), results = data.results||{}, now = Date.now(), puts = [];
+    codes.forEach(code=>{
+      const src = safeImgSrc(results[code]);
+      if(!src){ if(!(code in imageCache)) _imgMissing.add(code); return; }
+      _imgMissing.delete(code);
+      let blob = null;
+      if(src.startsWith('data:')){ try{ blob = dataUrlToBlob(src); }catch(e){} }
+      if(blob){ setImgBlob(code, blob); puts.push([code, {blob, t:now}]); }
+      else { imageCache[code] = src; paintTile(code, src); }
     });
+    imgDbPutMany(puts);
   }catch(e){ /* non-fatal — placeholders just stay as-is */ }
+}
+async function loadImagesFor(codes){
+  const want = [...new Set(codes)].filter(c=>c && !(c in imageCache) && !_imgPending.has(c) && !_imgMissing.has(c));
+  if(!want.length) return;
+  want.forEach(c=>_imgPending.add(c));
+  try{
+    const saved = await imgDbGetMany(want), now = Date.now(), need = [];
+    want.forEach(c=>{
+      const e = saved[c];
+      if(e) setImgBlob(c, e.blob);                 // show the saved photo right away
+      if(!e || now - (e.t||0) > IMG_DB_TTL) need.push(c);   // fetch new or day-old ones
+    });
+    const batches = []; for(let i=0;i<need.length;i+=IMG_BATCH) batches.push(need.slice(i, i+IMG_BATCH));
+    let next = 0;
+    await Promise.all(Array.from({length:Math.min(IMG_PARALLEL, batches.length)}, async ()=>{
+      while(next < batches.length) await fetchImageBatch(batches[next++]);
+    }));
+  } finally { want.forEach(c=>_imgPending.delete(c)); }
 }
 function tile(p,size=38){
   // p can be a posm master object (with .code/.bu) or a plain bu string (back-compat)
@@ -1021,7 +1089,7 @@ function tile(p,size=38){
   const bu = isObj ? p.bu : p;
   const cached = code ? imageCache[code] : null;
   if(cached){
-    return `<img src="${cached}" alt="" loading="lazy" style="width:${size}px;height:${size}px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:9px;flex-shrink:0;">`;
+    return `<img src="${cached}" alt="" loading="lazy" decoding="async" style="width:${size}px;height:${size}px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:9px;flex-shrink:0;">`;
   }
   const c = buColor(bu);
   // Images are loaded lazily (see loadImagesFor) instead of being embedded
@@ -3955,7 +4023,8 @@ function renderRequests(){
       <div class="req-swipe-hint">Swipe left or right to change status</div>`;
     wireReqMobileTabs(cols.map(c=>c.key));
     document.querySelectorAll('[data-advance]').forEach(b=>b.addEventListener('click',()=>advanceRequest(b.dataset.advance)));
-    loadImagesFor(reqs.filter(r=>r.status==='for_sorting').slice(0,60).map(r=>r.posmCode));
+    // Photos for every card on the board (all columns), not just For Sorting.
+    loadImagesFor([...document.querySelectorAll('#reqViewRoot [data-tile-code]')].map(el=>el.dataset.tileCode));
     document.querySelectorAll('[data-proof-up]').forEach(b=>b.addEventListener('click',()=>openProofUploadModal(b.dataset.proofUp)));
     document.querySelectorAll('[data-proof-view]').forEach(b=>b.addEventListener('click',()=>openProofViewModal(b.dataset.proofView)));
     document.querySelectorAll('[data-col-all]').forEach(b=>b.addEventListener('click',()=>{ reqColAll[b.dataset.colAll] = true; renderRequests(); }));
@@ -6220,7 +6289,7 @@ async function openReplacePosmModal(){
         posmItems: REAL_ITEMS.map(i=>({code:i.code, bu:i.bu, popType:i.popType, description:i.description, model:i.model||'', image:i.image||'', stock:i.stock})),
         warehouses: ALL_WAREHOUSES.map(w=>({id:w.id}))
       });
-      Object.keys(imageCache).forEach(k=>delete imageCache[k]);
+      Object.keys(imageCache).forEach(k=>delete imageCache[k]); _imgMissing.clear(); imgDbClear();
       closeModal();
       await loadFromServer();
       renderAll();
