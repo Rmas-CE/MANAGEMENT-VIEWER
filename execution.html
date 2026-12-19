@@ -101,6 +101,25 @@ tr.click:hover td{background:var(--surface-2)}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .chips button{border:1px solid var(--line);background:var(--surface-2);color:var(--fg);font:600 12.5px var(--body);padding:6px 10px;border-radius:999px;cursor:pointer}
 .chips button[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+/* incomplete call-out: why incomplete + RMAS request */
+.inccall{border:1px solid var(--bad);background:var(--bad-soft);border-radius:12px;padding:12px 14px;margin-bottom:12px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px 22px}
+@media (max-width:760px){.inccall{grid-template-columns:1fr}}
+.inccall h3{margin:0 0 8px;font:700 13px var(--body);color:var(--bad);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.inccall h3 small{font-weight:500;color:var(--muted)}
+.inccall .rs{display:grid;gap:5px}
+.inccall .rs button{all:unset;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 90px 34px;gap:8px;align-items:center;font-size:12.5px;padding:3px 6px;border-radius:6px}
+.inccall .rs button:hover,.inccall .rs button:focus-visible{background:var(--surface)}
+.inccall .rs button[aria-pressed="true"]{background:var(--surface);outline:2px solid var(--bad)}
+.inccall .rs .t{height:7px;border-radius:4px;background:var(--surface);overflow:hidden}.inccall .rs .t i{display:block;height:100%;background:var(--bad)}
+.inccall .rs b{text-align:right;font-variant-numeric:tabular-nums}
+.inccall .rm{display:flex;gap:8px;flex-wrap:wrap}
+.inccall .rm button{all:unset;cursor:pointer;flex:1;min-width:92px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.inccall .rm button[aria-pressed="true"]{outline:2px solid var(--fg)}
+.inccall .rm button span{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.inccall .rm button b{font:800 22px var(--display);font-variant-numeric:tabular-nums}
+.inccall .clr{all:unset;cursor:pointer;color:var(--accent);font-size:12px;font-weight:600;text-decoration:underline}
+.why{font-size:12.5px;font-weight:600;color:var(--fg)}
+.why .pill{margin-top:4px}
 .thumb{width:44px;height:44px;border-radius:6px;object-fit:cover;display:block;cursor:zoom-in;border:1px solid var(--line)}
 .nothumb{width:44px;height:44px;border-radius:6px;border:1px dashed var(--line);display:grid;place-items:center;color:var(--muted);font-size:10px;text-align:center;line-height:1.1}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
@@ -290,6 +309,7 @@ dialog::backdrop{background:rgba(10,14,39,.55)}
   <section class="card">
     <h2>Kailangan ng aksyon <span id="actSub"></span></h2>
     <div class="chips" id="actChips"></div>
+    <div id="incCall"></div>
     <div class="tbl"><table id="actTbl"></table></div>
     <button class="btn more" id="actMore" hidden>Show more</button>
   </section>
@@ -393,6 +413,14 @@ const uniq=a=>[...new Set(a)];
 const mKey=d=>{const x=new Date(d);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")};
 const mName=k=>{const[y,m]=k.split("-");return new Date(+y,+m-1,1).toLocaleString("en-PH",{month:"long",year:"numeric"})};
 const fmtD=d=>new Date(d).toLocaleString("en-PH",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+/* Incomplete: reason why + RMAS request (from the TS form, Dec 2026). Older reports only have remarks. */
+const NO_REASON="Walang reason (lumang report)";
+const whyOf=i=>String(i.reason||"").trim()||NO_REASON;
+const rmasPill=v=>v==="Yes"?`<span class="pill g">Requested in RMAS</span>`:v==="No"?`<span class="pill r">Hindi pa nire-request sa RMAS</span>`:"";
+function whyCell(i){
+  if(i.status!=="I")return esc(i.remarks);
+  return `<div class="why">${i.reason?esc(i.reason):`<span style="color:var(--muted);font-weight:500">Walang reason</span>`}${i.rmas?`<div>${rmasPill(i.rmas)}</div>`:""}</div>${!i.reason&&i.remarks?`<div style="font-size:12px;color:var(--muted)">${esc(i.remarks)}</div>`:""}`;
+}
 function cnt(items){const c={C:0,N:0,I:0,O:0};items.forEach(i=>{if(c[i.status]!==undefined)c[i.status]++});return c;}
 function score(c){const d=c.C+c.N+c.I;return d?Math.round((c.C+c.N)/d*100):null;}
 const scoreCls=p=>p===null?"m":p>=90?"g":p>=70?"y":"r";
@@ -457,7 +485,7 @@ function scopeStores(latest){
 }
 
 /* ===== RENDER ===== */
-let actFilter="I",actLimit=15,storeLimit=15,lastAct=[],lastSR=[],flQ="";const openFl=new Set();
+let incR="",incQ="",actFilter="I",actLimit=15,storeLimit=15,lastAct=[],lastSR=[],flQ="";const openFl=new Set();
 function render(){
   // latest report per store for the month (avoid double counting repeat visits)
   const inMonth=REPORTS.filter(r=>mKey(r.at)===F.month);
@@ -492,7 +520,7 @@ function render(){
    <div class="tile"><span class="k">Execution score</span><span class="v" style="color:${sc===null?"var(--muted)":`var(--${{g:"ok",y:"warn",r:"bad",m:"muted"}[scoreCls(sc)]})`}">${pctTxt(sc)}</span><span class="s">${c.C+c.N} of ${c.C+c.N+c.I} scored models complete</span></div>
    <div class="tile"><span class="k">Store visits</span><span class="v">${cov}%</span><span class="s">${vCount} / ${uStores.length} stores · target ${TARGET}%</span></div>
    <div class="tile"><span class="k">TS on target</span><span class="v">${tsHit} / ${tsList.length}</span><span class="s">TS na naka-${TARGET}% visits</span></div>
-   <div class="tile"><span class="k">Incomplete</span><span class="v" style="color:${c.I?"var(--bad)":"var(--fg)"}">${c.I}</span><span class="s">models · ${c.N} pa ang No POSM Stock</span></div>`;
+   <div class="tile"><span class="k">Incomplete</span><span class="v" style="color:${c.I?"var(--bad)":"var(--fg)"}">${c.I}</span><span class="s">models · ${c.N} pa ang No POSM Stock${(()=>{const ny=allItems.filter(i=>i.status==="I"&&i.rmas==="No").length;return ny?` · <b style="color:var(--bad)">${ny} hindi pa nire-request sa RMAS</b>`:""})()}</span></div>`;
 
   /* status mix */
   const tot=c.C+c.N+c.I+c.O;
@@ -528,14 +556,31 @@ function render(){
   const ac={I:act.filter(i=>i.status==="I").length,N:act.filter(i=>i.status==="N").length};
   $("actSub").textContent=`${act.length} models na Incomplete o No POSM Stock`;
   $("actChips").innerHTML=[["I","Incomplete",ac.I],["N","No POSM Stock",ac.N],["","Lahat",act.length]].map(([k,l,n])=>`<button data-k="${k}" aria-pressed="${actFilter===k}">${l} (${n})</button>`).join("");
-  lastAct=act.filter(i=>!actFilter||i.status===actFilter).sort((a,b)=>b.r.at.localeCompare(a.r.at));
+  /* call-out: bakit incomplete ang POSM, at kung nire-request na sa RMAS */
+  const inc=act.filter(i=>i.status==="I"),rg={};
+  inc.forEach(i=>{const w=whyOf(i);rg[w]=(rg[w]||0)+1;});
+  if(incR&&!rg[incR])incR="";
+  const rmC={Yes:inc.filter(i=>i.rmas==="Yes").length,No:inc.filter(i=>i.rmas==="No").length};rmC[""]=inc.length-rmC.Yes-rmC.No;
+  if(incQ&&!rmC[incQ==="-"?"":incQ])incQ="";
+  const rgList=Object.entries(rg).sort((a,b)=>(a[0]===NO_REASON)-(b[0]===NO_REASON)||b[1]-a[1]),rgMax=Math.max(1,...Object.values(rg));
+  $("incCall").innerHTML=(actFilter==="N"||!inc.length)?"":`<div class="inccall" role="region" aria-label="Bakit incomplete">
+    <div><h3>Bakit incomplete? <small>${inc.length} Incomplete model${inc.length===1?"":"s"} · i-click ang reason para i-filter</small>${incR||incQ?`<button type="button" class="clr" data-clr="1">Alisin ang filter</button>`:""}</h3>
+      <div class="rs">${rgList.map(([w,n])=>`<button type="button" data-r="${esc(w)}" aria-pressed="${incR===w}" title="${esc(w)}: ${n}"><span>${esc(w)}</span><span class="t"><i style="width:${Math.round(n/rgMax*100)}%"></i></span><b>${n}</b></button>`).join("")}</div></div>
+    <div><h3>Na-request na sa RMAS?</h3>
+      <div class="rm"><button type="button" data-q="Yes" aria-pressed="${incQ==="Yes"}"><span>Na-request na</span><b style="color:var(--ok)">${rmC.Yes}</b></button>
+        <button type="button" data-q="No" aria-pressed="${incQ==="No"}"><span>Hindi pa</span><b style="color:var(--bad)">${rmC.No}</b></button>
+        ${rmC[""]?`<button type="button" data-q="-" aria-pressed="${incQ==="-"}"><span>Walang sagot</span><b style="color:var(--muted)">${rmC[""]}</b></button>`:""}</div>
+      ${rmC.No?`<div class="meta" style="margin-top:8px;font-size:12px;color:var(--bad)"><b>${rmC.No}</b> Incomplete POSM ang hindi pa nire-request sa RMAS.</div>`:""}
+      ${rmC[""]?`<div class="meta" style="margin-top:4px;font-size:11.5px;color:var(--muted)">Walang sagot = report bago idinagdag ang tanong sa RMAS.</div>`:""}</div></div>`;
+  const incOk=i=>i.status!=="I"||((!incR||whyOf(i)===incR)&&(!incQ||(incQ==="-"?!i.rmas:i.rmas===incQ)));
+  lastAct=act.filter(i=>(!actFilter||i.status===actFilter)&&(actFilter==="N"||incOk(i))).sort((a,b)=>b.r.at.localeCompare(a.r.at));
   const shown=lastAct.slice(0,actLimit);
-  $("actTbl").innerHTML=`<tr><th>Photo</th><th>Store</th><th>BU</th><th>Model</th><th>Status</th><th>Remarks</th><th>Petsa</th></tr>`+
+  $("actTbl").innerHTML=`<tr><th>Photo</th><th>Store</th><th>BU</th><th>Model</th><th>Status</th><th>Reason / Remarks</th><th>Petsa</th></tr>`+
    (shown.length?shown.map((i,ix)=>`<tr><td>${i.photo?`<img class="thumb" src="${esc(i.photo)}" alt="Photo ng ${esc(i.code)}" data-ix="${ix}">`:`<div class="nothumb">walang photo</div>`}</td>
     <td><b>${esc(i.r.store)}</b><div style="color:var(--muted);font-size:12px">${esc(i.r.ts)} · Grade ${esc(i.r.grade||"–")}</div></td>
     <td>${esc(i.bu)}</td><td><span style="font-family:var(--mono);font-size:12.5px">${esc(i.code)}</span><div style="color:var(--muted);font-size:12px">${esc(i.desc)}</div>${i.bu==="AV"&&i.tvbg?`<div style="font-size:11.5px;color:var(--muted)">TVBG ${esc(i.tvbg)} · SPOP/EPOP ${esc(i.spop)}</div>`:""}</td>
-    <td><span class="pill ${ST[i.status].p}">${ST[i.status].n}</span></td><td>${esc(i.remarks)}</td><td style="white-space:nowrap;color:var(--muted)">${fmtD(i.r.at)}</td></tr>`).join("")
-   :`<tr><td colspan="7" class="empty">Walang Incomplete o No POSM Stock. Ayos!</td></tr>`);
+    <td><span class="pill ${ST[i.status].p}">${ST[i.status].n}</span></td><td>${whyCell(i)}</td><td style="white-space:nowrap;color:var(--muted)">${fmtD(i.r.at)}</td></tr>`).join("")
+   :`<tr><td colspan="7" class="empty">${incR||incQ?"Walang Incomplete POSM sa filter na ito.":"Walang Incomplete o No POSM Stock. Ayos!"}</td></tr>`);
   $("actMore").hidden=lastAct.length<=actLimit;$("actMore").textContent=`Show more (${lastAct.length-actLimit} pa)`;
 
   /* store flooring: every model the TS ticked as displayed, merged across the month's reports */
@@ -548,7 +593,7 @@ function render(){
   $("flSub").textContent=`${sr.length} store${sr.length===1?"":"s"} · ${totM} naka-display na model · i-click ang store para makita ang mga model`;
   const flDetail=x=>`<div class="flgrid">${BUS.filter(b=>x.bu[b]||ndOf(x.r,b)).map(b=>{if(!x.bu[b])return `<div class="flbu"><h4>${b}</h4><span class="pill o">No display</span></div>`;
       const cats={};x.its.filter(i=>i.bu===b).forEach(i=>(cats[i.cat||"Others"]=cats[i.cat||"Others"]||[]).push(i));
-      return `<div class="flbu"><h4>${b} · ${x.bu[b]}</h4>${Object.entries(cats).map(([c,l])=>`<div class="cat">${esc(c)} · ${l.length}</div><ul>${l.sort((a,b)=>a.code.localeCompare(b.code)).map(i=>`<li><span><code>${esc(i.code)}</code>${i.desc?`<small>${esc(i.desc)}</small>`:""}${i.tvbg?`<small>TVBG ${esc(i.tvbg)} · SPOP/EPOP ${esc(i.spop)}</small>`:""}</span><span class="pill ${ST[i.status]?.p||"m"}">${ST[i.status]?.n||esc(i.status)}</span></li>`).join("")}</ul>`).join("")}</div>`}).join("")||`<div class="empty">Walang model</div>`}</div>`;
+      return `<div class="flbu"><h4>${b} · ${x.bu[b]}</h4>${Object.entries(cats).map(([c,l])=>`<div class="cat">${esc(c)} · ${l.length}</div><ul>${l.sort((a,b)=>a.code.localeCompare(b.code)).map(i=>`<li><span><code>${esc(i.code)}</code>${i.desc?`<small>${esc(i.desc)}</small>`:""}${i.tvbg?`<small>TVBG ${esc(i.tvbg)} · SPOP/EPOP ${esc(i.spop)}</small>`:""}${i.status==="I"&&i.reason?`<small style="color:var(--bad)">Bakit: ${esc(i.reason)}${i.rmas?` · RMAS ${i.rmas==="Yes"?"na-request na":"hindi pa nire-request"}`:""}</small>`:""}</span><span class="pill ${ST[i.status]?.p||"m"}">${ST[i.status]?.n||esc(i.status)}</span></li>`).join("")}</ul>`).join("")}</div>`}).join("")||`<div class="empty">Walang model</div>`}</div>`;
   $("storeTbl").innerHTML=`<tr><th>Store</th><th>Grade</th><th>Promoter</th>${BUS.filter(b=>!F.bu||b===F.bu).map(b=>`<th class="num">${b}</th>`).join("")}<th class="num">Total</th><th class="num">Score</th></tr>`+
    (sr.length?sr.slice(0,storeLimit).map(x=>{const k=x.r.ts+"|"+x.r.store,open=openFl.has(k);
     return `<tr class="st${open?" open":""}" data-k="${esc(k)}" tabindex="0"><td><b>${esc(x.r.store)}</b><div style="color:var(--muted);font-size:12px">${esc(x.r.ts)} · ${fmtD(x.r.at)}</div>${locLine(x.r)}${x.r.remarks?`<div style="font-size:12px">${esc(x.r.remarks)}</div>`:""}</td>
@@ -569,6 +614,9 @@ $("tsTbl").addEventListener("click",e=>{const tr=e.target.closest("tr[data-ts]")
   F.ts=F.ts===tr.dataset.ts?"":tr.dataset.ts;$("fTS").value=F.ts;render();window.scrollTo({top:0,behavior:"smooth"});});
 $("tsTbl").addEventListener("keydown",e=>{if(e.key==="Enter")e.target.closest("tr[data-ts]")?.click();});
 $("actChips").onclick=e=>{const b=e.target.closest("button");if(!b)return;actFilter=b.dataset.k;actLimit=15;render();};
+$("incCall").onclick=e=>{const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.clr){incR="";incQ="";}else if(b.dataset.r!==undefined)incR=incR===b.dataset.r?"":b.dataset.r;else if(b.dataset.q!==undefined)incQ=incQ===b.dataset.q?"":b.dataset.q;
+  if(actFilter==="N")actFilter="I";actLimit=15;render();};
 $("actMore").onclick=()=>{actLimit+=30;render();};
 $("storeMore").onclick=()=>{storeLimit+=30;render();};
 $("flSearch").oninput=e=>{flQ=e.target.value;storeLimit=15;render();};
@@ -581,7 +629,7 @@ $("flCopy").onclick=()=>{
   navigator.clipboard.writeText(csv).then(()=>toast(`Na-copy ang flooring ng ${lastSR.length} store (${rows.length-1} models). I-paste sa Excel.`),()=>toast("Hindi ma-copy sa device na ito."));
 };
 $("actTbl").addEventListener("click",e=>{const im=e.target.closest("img.thumb");if(!im)return;const i=lastAct[+im.dataset.ix];
-  $("photoImg").src=i.photo;$("photoCap").textContent=`${i.r.store} · ${i.code} · ${ST[i.status].n}`;$("dlgPhoto").showModal();});
+  $("photoImg").src=i.photo;$("photoCap").textContent=`${i.r.store} · ${i.code} · ${ST[i.status].n}${i.status==="I"&&i.reason?" · "+i.reason+(i.rmas?" · RMAS: "+(i.rmas==="Yes"?"na-request na":"hindi pa"):""):""}`;$("dlgPhoto").showModal();});
 document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("btnRefresh").onclick=()=>{source=source==="csv"&&!DATA_URL?"csv":source;load();};
 $("btnPaste").onclick=()=>$("dlgPaste").showModal();
@@ -591,7 +639,7 @@ $("pasteGo").onclick=()=>{
   const h=rows[0],ix=n=>h.indexOf(n),map={};
   rows.slice(1).forEach(v=>{if(v.length<5)return;const key=v[ix("Date")]+"|"+v[ix("Store")];
     if(!map[key])map[key]={id:key,at:v[ix("Date")],region:v[ix("Region")],ts:v[ix("Trade Supervisor")],store:v[ix("Store")],grade:v[ix("Store Grade")]||"",prom:v[ix("Promoter")]||"",remarks:v[ix("Store Remarks")]||"",items:[]};
-    map[key].items.push({bu:v[ix("BU")],code:v[ix("Model")],desc:v[ix("Description")],status:ST_FROM_TEXT[v[ix("Status")]]||"I",tvbg:v[ix("TVBG")]||"",spop:v[ix("SPOP/EPOP")]||"",remarks:v[ix("Model Remarks")]||"",photo:""});});
+    map[key].items.push({bu:v[ix("BU")],code:v[ix("Model")],desc:v[ix("Description")],status:ST_FROM_TEXT[v[ix("Status")]]||"I",tvbg:v[ix("TVBG")]||"",spop:v[ix("SPOP/EPOP")]||"",remarks:v[ix("Model Remarks")]||"",reason:ix("Incomplete Reason")>=0?v[ix("Incomplete Reason")]||"":"",rmas:ix("Requested in RMAS")>=0?v[ix("Requested in RMAS")]||"":"",photo:""});});
   REPORTS=Object.values(map);source="csv";$("src").textContent="Pasted CSV";$("note").hidden=true;
   $("dlgPaste").close();F.month="";buildFilters();render();toast(`${REPORTS.length} report ang na-load.`);
 };
@@ -600,8 +648,8 @@ function parseCSV(t){const out=[];let row=[],f="",q=false;for(let i=0;i<t.length
   else if(ch==='"')q=true;else if(ch===","){row.push(f);f=""}else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&t[i+1]==="\n")i++;row.push(f);out.push(row);row=[];f=""}else f+=ch}
   if(f||row.length){row.push(f);out.push(row)}return out;}
 $("btnCsv").onclick=()=>{
-  const rows=[["Date","Region","Trade Supervisor","Store","Store Grade","Promoter","BU","Model","Description","Status","TVBG","SPOP/EPOP","Model Remarks","Store Remarks","Photo URL"]];
-  REPORTS.filter(r=>mKey(r.at)===F.month).forEach(r=>r.items.forEach(i=>rows.push([r.at,r.region,r.ts,r.store,r.grade,r.prom,i.bu,i.code,i.desc,ST[i.status]?.n||(i.status==="ND"?"No display":i.status),i.tvbg||"",i.spop||"",i.remarks,r.remarks,i.photo&&!i.photo.startsWith("data:")?i.photo:""])));
+  const rows=[["Date","Region","Trade Supervisor","Store","Store Grade","Promoter","BU","Model","Description","Status","TVBG","SPOP/EPOP","Model Remarks","Incomplete Reason","Requested in RMAS","Store Remarks","Photo URL"]];
+  REPORTS.filter(r=>mKey(r.at)===F.month).forEach(r=>r.items.forEach(i=>rows.push([r.at,r.region,r.ts,r.store,r.grade,r.prom,i.bu,i.code,i.desc,ST[i.status]?.n||(i.status==="ND"?"No display":i.status),i.tvbg||"",i.spop||"",i.remarks,i.reason||"",i.rmas||"",r.remarks,i.photo&&!i.photo.startsWith("data:")?i.photo:""])));
   const csv=rows.map(r=>r.map(v=>`"${String(v??"").replace(/"/g,'""')}"`).join(",")).join("\n");
   navigator.clipboard.writeText(csv).then(()=>toast(`Na-copy ang ${rows.length-1} rows ng ${mName(F.month)}. I-paste sa Excel.`),()=>toast("Hindi ma-copy sa device na ito."));
 };
@@ -958,9 +1006,9 @@ load();
   $("btnPaste").onclick = null;
 
   function csvRows(){
-    return [["Date","Region","Trade Supervisor","Store","Store Grade","Promoter","BU","Model","Description","Status","TVBG","SPOP/EPOP","Model Remarks","Store Remarks","Photo URL"]]
+    return [["Date","Region","Trade Supervisor","Store","Store Grade","Promoter","BU","Model","Description","Status","TVBG","SPOP/EPOP","Model Remarks","Incomplete Reason","Requested in RMAS","Store Remarks","Photo URL"]]
       .concat([].concat.apply([], REPORTS.filter(function(r){return mKey(r.at)===F.month;}).map(function(r){return r.items.map(function(i){
-        return [r.at,r.region,r.ts,r.store,r.grade,r.prom,i.bu,i.code,i.desc,(ST[i.status]&&ST[i.status].n)||(i.status==="ND"?"No display":i.status),i.tvbg||"",i.spop||"",i.remarks,r.remarks,i.photo&&!String(i.photo).startsWith("data:")?i.photo:""];});})));
+        return [r.at,r.region,r.ts,r.store,r.grade,r.prom,i.bu,i.code,i.desc,(ST[i.status]&&ST[i.status].n)||(i.status==="ND"?"No display":i.status),i.tvbg||"",i.spop||"",i.remarks,i.reason||"",i.rmas||"",r.remarks,i.photo&&!String(i.photo).startsWith("data:")?i.photo:""];});})));
   }
   function flRows(){
     var rows=[["Region","Trade Supervisor","Store","Dealer","Agency","Store Grade","Promoter","Latitude","Longitude","BU","Category","Model","Description","Status","TVBG","SPOP/EPOP","Location Check","Distance (m)","Last Report"]];
